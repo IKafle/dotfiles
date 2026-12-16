@@ -15,9 +15,10 @@ bash dotfiles/tools/bootstrap.sh
 ```
 
 Moves the clone to `~/.bin`, wires `~/.bashrc`, sets the git identity, installs
-apt packages, gh, Claude Code + plugins, docker, the geekbar panel and its font,
-binds Super-d (rofi) and Super-Enter (terminal), then verifies with a fresh
-shell. One sudo prompt. Idempotent: re-run any time, done steps skip.
+apt packages, gh, Claude Code + plugins + status line (ccstatusline from npm,
+under `~/.npm-global`), docker, the geekbar panel and its font, binds Super-d
+(rofi) and Super-Enter (terminal), then verifies with a fresh shell. One sudo
+prompt. Idempotent: re-run any time, done steps skip.
 
 Still yours to do afterwards: add an SSH key (the todo repo is private), run
 `claude` once to log in, log out and back in for the docker group. The Argos

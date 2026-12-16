@@ -47,3 +47,7 @@ rofi
 
 # contract checks
 shellcheck
+
+# claude status line: claude-init installs ccstatusline with npm, the wrapper runs it with npx
+nodejs
+npm

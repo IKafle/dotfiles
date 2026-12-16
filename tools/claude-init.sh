@@ -18,7 +18,8 @@
 #   2. Creates ~/.claude/ if it doesn't exist
 #   3. Installs the ccstatusline npm package (it prints the model, effort
 #      level and context percentage) and its config, unless they are
-#      already there
+#      already there. Sets npm's global prefix to ~/.npm-global first
+#      when the current prefix needs root
 #   4. Symlinks ~/.claude/statusline-{wrapper,command}.sh → ~/.bin/claude/
 #      (so future edits in your .bin repo propagate via `git pull` alone)
 #   5. Merges the statusLine block into ~/.claude/settings.json without
@@ -83,12 +84,23 @@ ensure_claude_dir() {
 }
 
 # ── Step 3: ccstatusline ─────────────────────────────────────
+# No sudo: apt's npm installs global packages under /usr/local, which needs root. ~/.npm-global/bin is on PATH through modules/10-env.sh.
+use_writable_npm_prefix() {
+    local dir; dir="$(npm config get prefix)/lib/node_modules"
+    while [ ! -e "$dir" ]; do dir=$(dirname "$dir"); done
+    [ -w "$dir" ] && return 0
+    npm config set prefix "$H/.npm-global" >/dev/null 2>&1 || return 0
+    ok "Set npm prefix to $H/.npm-global"
+    log "SET: npm prefix → $H/.npm-global"
+    mark_changed
+}
+
 install_ccstatusline() {
     echo "── Step 3: ccstatusline ─────────────────────────────────"
 
     if npm ls -g --depth=0 ccstatusline >/dev/null 2>&1; then
         skip "ccstatusline already installed"
-    elif npm install -g --ignore-scripts "ccstatusline@$CC_VERSION" >/dev/null 2>&1; then
+    elif use_writable_npm_prefix && npm install -g --ignore-scripts "ccstatusline@$CC_VERSION" >/dev/null 2>&1; then
         ok "Installed ccstatusline@$CC_VERSION"
         log "INSTALLED: ccstatusline@$CC_VERSION"
         mark_changed
