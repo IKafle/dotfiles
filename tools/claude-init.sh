@@ -6,7 +6,8 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # Sets up Claude Code's status line on a fresh machine so every laptop you
 # use shows the same line: repo path, git branch, staged/unstaged/untracked
-# counts, and context percentage. The setup is Matt Pocock's, from
+# counts, model name, effort level, and context percentage. The setup is
+# Matt Pocock's plus ccstatusline's model and effort widgets. His setup:
 # https://www.aihero.dev/creating-the-perfect-claude-code-status-line
 # Does NOT install the Claude Code CLI itself.
 #
@@ -15,8 +16,9 @@
 # What it does:
 #   1. Verifies python3, git and npm are installed
 #   2. Creates ~/.claude/ if it doesn't exist
-#   3. Installs the ccstatusline npm package (it prints the context
-#      percentage) and its config, unless they are already there
+#   3. Installs the ccstatusline npm package (it prints the model, effort
+#      level and context percentage) and its config, unless they are
+#      already there
 #   4. Symlinks ~/.claude/statusline-{wrapper,command}.sh → ~/.bin/claude/
 #      (so future edits in your .bin repo propagate via `git pull` alone)
 #   5. Merges the statusLine block into ~/.claude/settings.json without
@@ -96,6 +98,7 @@ install_ccstatusline() {
     fi
 
     # Copied, not symlinked: ccstatusline rewrites its config when it upgrades the format
+    # shortcut: an existing config is left as is, so repo config edits reach only fresh installs; add a diff-and-replace step when a second machine needs them
     if [ -e "$CC_CONFIG" ]; then
         skip "$CC_CONFIG already exists"
     else

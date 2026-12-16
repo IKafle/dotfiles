@@ -3,6 +3,28 @@
   "lines": [
     [
       {
+        "id": "2",
+        "type": "model",
+        "bold": true,
+        "rawValue": true
+      },
+      {
+        "id": "3",
+        "type": "separator",
+        "color": ""
+      },
+      {
+        "id": "4",
+        "type": "thinking-effort",
+        "bold": true,
+        "rawValue": true
+      },
+      {
+        "id": "5",
+        "type": "separator",
+        "color": ""
+      },
+      {
         "id": "1",
         "type": "context-percentage",
         "color": "yellow",
