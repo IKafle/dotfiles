@@ -1,21 +1,25 @@
 #!/bin/bash
-# bx-purpose: wire Claude Code's status line to ~/.bin/claude/statusline.py (idempotent)
+# bx-purpose: wire Claude Code's status line to ~/.bin/claude/statusline-wrapper.sh and install ccstatusline (idempotent)
 # bx-tool-kind: installer
 #
 # claude-init.sh
 # ─────────────────────────────────────────────────────────────────────────────
 # Sets up Claude Code's status line on a fresh machine so every laptop you
-# use shows the same prompt: model name, cwd, git branch, and token usage.
+# use shows the same line: repo path, git branch, staged/unstaged/untracked
+# counts, and context percentage. The setup is Matt Pocock's, from
+# https://www.aihero.dev/creating-the-perfect-claude-code-status-line
 # Does NOT install the Claude Code CLI itself.
 #
 # Safe to run multiple times — skips any work that is already done.
 #
 # What it does:
-#   1. Verifies python3 is installed (the status line is a Python script)
+#   1. Verifies python3, git and npm are installed
 #   2. Creates ~/.claude/ if it doesn't exist
-#   3. Symlinks ~/.claude/statusline.py → ~/.bin/claude/statusline.py
+#   3. Installs the ccstatusline npm package (it prints the context
+#      percentage) and its config, unless they are already there
+#   4. Symlinks ~/.claude/statusline-{wrapper,command}.sh → ~/.bin/claude/
 #      (so future edits in your .bin repo propagate via `git pull` alone)
-#   4. Merges the statusLine block into ~/.claude/settings.json without
+#   5. Merges the statusLine block into ~/.claude/settings.json without
 #      touching other keys like `model` or `theme`
 #
 # Usage:
@@ -24,18 +28,19 @@
 # Rules:
 #   - Never deletes anything; renames anything in the way to *.bak
 #   - Logs every action to ~/.claude/claude-init.log
-#   - Source of truth: ~/.bin/claude/statusline.py (git-tracked)
+#   - Source of truth: ~/.bin/claude/ (git-tracked)
 # ─────────────────────────────────────────────────────────────────────────────
 
 set -euo pipefail
 
 H="$HOME"
 SRC_DIR="$H/.bin/claude"
-SRC_SCRIPT="$SRC_DIR/statusline.py"
+SCRIPTS=(statusline-wrapper.sh statusline-command.sh)
 CLAUDE_DIR="$H/.claude"
-DEST_SCRIPT="$CLAUDE_DIR/statusline.py"
 SETTINGS="$CLAUDE_DIR/settings.json"
 LOG="$CLAUDE_DIR/claude-init.log"
+CC_VERSION="2.2.34"
+CC_CONFIG="$H/.config/ccstatusline/settings.json"
 CHANGED_COUNT=0
 
 # ── Helpers ──────────────────────────────────────────────────
@@ -48,14 +53,17 @@ warn() { echo "  WARNING: $1"; }
 mark_changed() { (( CHANGED_COUNT++ )) || true; }
 
 # ── Step 1: dependencies ─────────────────────────────────────
-check_python() {
+check_deps() {
     echo "── Step 1: Dependencies ─────────────────────────────────"
-    if command -v python3 >/dev/null 2>&1; then
-        ok "python3 found: $(python3 --version 2>&1)"
-    else
-        warn "python3 not found — install it before re-running (apt install python3)"
-        exit 1
-    fi
+    local cmd
+    for cmd in python3 git npm; do
+        if command -v "$cmd" >/dev/null 2>&1; then
+            ok "$cmd found: $("$cmd" --version 2>&1)"
+        else
+            warn "$cmd not found — install it before re-running"
+            exit 1
+        fi
+    done
     echo ""
 }
 
@@ -72,43 +80,76 @@ ensure_claude_dir() {
     echo ""
 }
 
-# ── Step 3: statusline.py symlink ────────────────────────────
-link_statusline() {
-    echo "── Step 3: statusline.py symlink ────────────────────────"
+# ── Step 3: ccstatusline ─────────────────────────────────────
+install_ccstatusline() {
+    echo "── Step 3: ccstatusline ─────────────────────────────────"
 
-    if [ ! -f "$SRC_SCRIPT" ]; then
-        warn "Source script missing: $SRC_SCRIPT"
-        warn "Restore your .bin repo first, then re-run."
+    if npm ls -g --depth=0 ccstatusline >/dev/null 2>&1; then
+        skip "ccstatusline already installed"
+    elif npm install -g --ignore-scripts "ccstatusline@$CC_VERSION" >/dev/null 2>&1; then
+        ok "Installed ccstatusline@$CC_VERSION"
+        log "INSTALLED: ccstatusline@$CC_VERSION"
+        mark_changed
+    else
+        warn "npm install -g ccstatusline@$CC_VERSION failed — check that your npm prefix is writable (npm config get prefix)"
         exit 1
     fi
 
-    chmod +x "$SRC_SCRIPT" 2>/dev/null || true
-
-    # Already the right symlink — nothing to do
-    if [ -L "$DEST_SCRIPT" ] && [ "$(readlink "$DEST_SCRIPT")" = "$SRC_SCRIPT" ]; then
-        skip "$DEST_SCRIPT already linked to $SRC_SCRIPT"
-        echo ""
-        return
+    # Copied, not symlinked: ccstatusline rewrites its config when it upgrades the format
+    if [ -e "$CC_CONFIG" ]; then
+        skip "$CC_CONFIG already exists"
+    else
+        mkdir -p "$(dirname "$CC_CONFIG")"
+        cp "$SRC_DIR/ccstatusline-settings.json" "$CC_CONFIG"
+        ok "Wrote $CC_CONFIG"
+        log "WROTE: $CC_CONFIG"
+        mark_changed
     fi
-
-    # Something else is in the way — back it up
-    if [ -e "$DEST_SCRIPT" ] || [ -L "$DEST_SCRIPT" ]; then
-        local backup="${DEST_SCRIPT}.bak.$(date '+%s')"
-        mv "$DEST_SCRIPT" "$backup"
-        ok "Backed up existing file → $backup"
-        log "BACKED UP: $DEST_SCRIPT → $backup"
-    fi
-
-    ln -s "$SRC_SCRIPT" "$DEST_SCRIPT"
-    ok "Symlinked $DEST_SCRIPT → $SRC_SCRIPT"
-    log "LINKED: $DEST_SCRIPT → $SRC_SCRIPT"
-    mark_changed
     echo ""
 }
 
-# ── Step 4: settings.json merge ──────────────────────────────
+# ── Step 4: status line scripts ──────────────────────────────
+link_scripts() {
+    echo "── Step 4: status line scripts ──────────────────────────"
+
+    local name src dest backup
+    for name in "${SCRIPTS[@]}"; do
+        src="$SRC_DIR/$name"
+        dest="$CLAUDE_DIR/$name"
+
+        if [ ! -f "$src" ]; then
+            warn "Source script missing: $src"
+            warn "Restore your .bin repo first, then re-run."
+            exit 1
+        fi
+
+        chmod +x "$src" 2>/dev/null || true
+
+        # Already the right symlink — nothing to do
+        if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$src" ]; then
+            skip "$dest already linked to $src"
+            continue
+        fi
+
+        # Something else is in the way — back it up
+        if [ -e "$dest" ] || [ -L "$dest" ]; then
+            backup="${dest}.bak.$(date '+%s')"
+            mv "$dest" "$backup"
+            ok "Backed up existing file → $backup"
+            log "BACKED UP: $dest → $backup"
+        fi
+
+        ln -s "$src" "$dest"
+        ok "Symlinked $dest → $src"
+        log "LINKED: $dest → $src"
+        mark_changed
+    done
+    echo ""
+}
+
+# ── Step 5: settings.json merge ──────────────────────────────
 merge_settings() {
-    echo "── Step 4: settings.json ────────────────────────────────"
+    echo "── Step 5: settings.json ────────────────────────────────"
 
     # Use python3 to read existing settings (or start with {}), set the
     # statusLine block, and write back — preserving every other key.
@@ -133,11 +174,11 @@ if not isinstance(data, dict):
     print("NOT_OBJECT")
     sys.exit(0)
 
-# No refreshInterval: the script shows nothing time-based, and Claude Code
-# already re-runs it on every event. A 1s timer would fork python each second.
+# No refreshInterval: the line shows nothing time-based, and Claude Code
+# already re-runs it on every event. A 1s timer would start git and node each second.
 desired = {
     "type": "command",
-    "command": "~/.claude/statusline.py",
+    "command": "bash ~/.claude/statusline-wrapper.sh",
 }
 
 before = json.dumps(data, sort_keys=True)
@@ -189,31 +230,32 @@ PY
     echo ""
 }
 
-# ── Step 5: smoke test ───────────────────────────────────────
+# ── Step 6: smoke test ───────────────────────────────────────
 smoke_test() {
-    echo "── Step 5: Smoke test ───────────────────────────────────"
-    # Feed the statusline a minimal payload and check it prints something
+    echo "── Step 6: Smoke test ───────────────────────────────────"
+    # The % proves ccstatusline answered, not only the git half of the line
     local out
-    if out=$(printf '%s' '{"model":{"display_name":"sanity"},"cwd":"'"$H"'","context_window":{"total_input_tokens":1000,"context_window_size":200000,"used_percentage":1}}' \
-             | python3 "$SRC_SCRIPT" 2>&1) && [ -n "$out" ]; then
-        ok "statusline.py runs cleanly"
+    if out=$(printf '%s' '{"workspace":{"current_dir":"'"$H"'"},"context_window":{"total_input_tokens":1000,"used_percentage":1}}' \
+             | bash "$CLAUDE_DIR/statusline-wrapper.sh" 2>&1) && [[ "$out" == *%* ]]; then
+        ok "status line runs cleanly"
         echo "      sample → $out"
     else
-        warn "statusline.py failed to run — output: $out"
+        warn "status line failed to run — output: $out"
     fi
     echo ""
 }
 
 # ── Main ─────────────────────────────────────────────────────
 main() {
-    check_python
+    check_deps
     ensure_claude_dir
 
     log "══════════════════════════════════════════"
     log "claude-init.sh run at $(ts)"
     log "══════════════════════════════════════════"
 
-    link_statusline
+    install_ccstatusline
+    link_scripts
     merge_settings
     smoke_test
 
