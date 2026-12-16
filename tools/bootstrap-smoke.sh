@@ -55,7 +55,7 @@ printf '── bootstrap-smoke: %s ──\n' "$IMAGE" >&2
 rc=$?
 (( KEEP )) && printf 'container kept: %s  (docker exec -it %s bash)\n' "$name" "$name" >&2
 if (( rc == 0 )); then
-    git -C "$BX_HOME" rev-parse HEAD > "$(git -C "$BX_HOME" rev-parse --git-dir)/bx-smoked" 2>/dev/null || true
+    git -C "$BX_HOME" rev-parse HEAD > "$(git -C "$BX_HOME" rev-parse --absolute-git-dir)/bx-smoked" 2>/dev/null || true
     printf '✔ fresh %s bootstraps clean\n' "$IMAGE" >&2
 else printf '✘ bootstrap failed inside %s (exit %d)\n' "$IMAGE" "$rc" >&2; fi
 exit $rc
