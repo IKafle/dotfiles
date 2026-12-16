@@ -27,4 +27,9 @@ if [[ ";${PROMPT_COMMAND:-};" != *__git_ps1* ]]; then
     PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND;}"'__git_ps1 "'"$_prompt_title"'\u@\h:\w" "\\\$ "'
 fi
 unset _prompt_title
-export PROMPT_COMMAND
+
+# Never export PROMPT_COMMAND: child shells (tmux, where TERM is not xterm*)
+# inherit the string but not the functions it names.
+declare +x PROMPT_COMMAND
+# Stub for shells that still inherit a stale chain from an already-running parent.
+declare -F __vte_prompt_command >/dev/null || __vte_prompt_command() { :; }
